@@ -1,0 +1,92 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<title>Modbus AR Cube</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+</head>
+<body style="margin:0; overflow:hidden; background-color:#202020;">
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.154.0/build/three.module.js';
+import { ARButton } from 'https://cdn.jsdelivr.net/npm/three@0.154.0/examples/jsm/webxr/ARButton.js';
+
+// ----------------------
+// SETTINGS
+// ----------------------
+const WS_URL = "ws://172.20.10.6:8765"; // Replace with your PC LAN IP
+const SCALE = 0.05;                     // Scale HR values for visible movement
+const Z_OFFSET = -0.5;                  // Cube starts half a meter in front
+
+// ----------------------
+// INIT SCENE
+// ----------------------
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.01, 20);
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.xr.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+// Add AR button
+document.body.appendChild(ARButton.createButton(renderer, { requiredFeatures: ['local-floor'] }));
+
+// ----------------------
+// ADD CUBE
+// ----------------------
+const geometry = new THREE.BoxGeometry(0.3, 0.3, 0.3);
+const material = new THREE.MeshNormalMaterial();
+const cube = new THREE.Mesh(geometry, material);
+cube.position.set(0, 0, Z_OFFSET);
+scene.add(cube);
+
+// ----------------------
+// ANIMATION LOOP
+// ----------------------
+renderer.setAnimationLoop(() => {
+    renderer.render(scene, camera);
+});
+
+// ----------------------
+// WEBSOCKET CONNECTION
+// ----------------------
+function connectWS() {
+    const ws = new WebSocket(WS_URL);
+
+    ws.onopen = () => console.log("WS connected to " + WS_URL);
+    ws.onerror = err => console.log("WS error:", err);
+
+    ws.onmessage = msg => {
+        try {
+            const data = JSON.parse(msg.data);
+
+            // HR[5-7] control X,Y,Z
+            const x = (data.hr[5] || 0) * SCALE;
+            const y = (data.hr[6] || 0) * SCALE;
+            const z = -(data.hr[7] || 0) * SCALE + Z_OFFSET;
+            cube.position.set(x, y, z);
+
+            // CO[0-1] control color
+            const co0 = data.co[0] || 0;
+            const co1 = data.co[1] || 0;
+            if (co0 && co1) cube.material.color.set(0x00ffff); // cyan
+            else if (co0) cube.material.color.set(0x00ff00);    // green
+            else if (co1) cube.material.color.set(0x0000ff);    // blue
+            else cube.material.color.set(0xff0000);             // red
+
+        } catch (e) {
+            console.error("Invalid WS message:", msg.data);
+        }
+    };
+
+    ws.onclose = () => {
+        console.log("WS closed, reconnecting in 2s...");
+        setTimeout(connectWS, 2000);
+    };
+}
+
+// Start WebSocket
+connectWS();
+</script>
+</body>
+</html>
